@@ -1,0 +1,22 @@
+# Keep PRD, architecture, and R&D docs local-only (never pushed to GitHub)
+docs/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Rust
+target/
+
+# Node / Web / Mobile
+node_modules/
+build/
+.svelte-kit/
+dist/
+*.apk
+*.aab
+
+# OS / Editor
+.DS_Store
+*.swp
