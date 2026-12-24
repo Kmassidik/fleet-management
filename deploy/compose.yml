@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fleet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleet_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-fleet_db}
+    volumes:
+      - fleet_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fleet} -d ${POSTGRES_DB:-fleet_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - fleet_nats_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  fleet-api:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    environment:
+      BIND_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-fleet}:${POSTGRES_PASSWORD:-fleet_dev_change_me}@postgres:5432/${POSTGRES_DB:-fleet_db}
+      NATS_URL: nats://nats:4222
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_me_at_least_32_chars}
+      SESSION_SECRET: ${SESSION_SECRET:-dev_session_secret_change_me_at_least_32_chars}
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:-fleet_admin_bootstrap_change_me}
+      UPLOAD_DIR: /var/lib/fleet/uploads
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      RUST_LOG: ${RUST_LOG:-fleet_api=info,tower_http=info}
+    ports:
+      - "0.0.0.0:${API_PORT:-8080}:8080"
+    volumes:
+      - fleet_uploads:/var/lib/fleet/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fleet_pg_data:
+  fleet_nats_data:
+  fleet_uploads:
