@@ -57,6 +57,20 @@ services:
       timeout: 5s
       retries: 10
 
+  fleet-web:
+    build:
+      context: ../apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      fleet-api:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3001
+    ports:
+      - "0.0.0.0:${WEB_PORT:-3001}:3001"
+
 volumes:
   fleet_pg_data:
   fleet_nats_data:

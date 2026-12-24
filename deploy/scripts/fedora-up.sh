@@ -19,6 +19,7 @@ for i in $(seq 1 30); do
     echo "[fedora-up] fleet-api is healthy!"
     LAN_IP="$(hostname -I | awk '{print $1}')"
     echo "[fedora-up] LAN API URL: http://${LAN_IP}:${API_PORT:-8080}/api/health"
+    echo "[fedora-up] LAN WEB URL: http://${LAN_IP}:${WEB_PORT:-3001}"
     exit 0
   fi
   sleep 2
