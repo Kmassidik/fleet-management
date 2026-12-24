@@ -12,9 +12,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::adapters::http::{build_router, AppState};
 use crate::adapters::nats::NatsEventBroker;
+use crate::adapters::postgres::fleet::{
+    PgDriverRepo, PgFuelRepo, PgMaintenanceRepo, PgTripRepo, PgVehicleRepo,
+};
 use crate::adapters::postgres::{PgAuditRepo, PgUserRepo};
 use crate::config::AppConfig;
 use crate::services::auth_service::AuthService;
+use crate::services::fleet_service::FleetService;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -29,7 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let cfg = AppConfig::from_env()?;
-    tracing::info!(bind = %cfg.bind_addr, "starting fleet-api");
+    tracing::info!(bind = %cfg.bind_addr, upload_dir = %cfg.upload_dir, "starting fleet-api");
 
     let pool = PgPoolOptions::new()
         .max_connections(30)
@@ -43,12 +47,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let audit_repo = Arc::new(PgAuditRepo::new(pool.clone()));
     let auth = Arc::new(AuthService::new(
         user_repo,
-        audit_repo,
+        audit_repo.clone(),
         cfg.jwt_secret,
         cfg.admin_bootstrap_token,
     ));
 
-    let state = AppState { pool, broker, auth };
+    let fleet = Arc::new(FleetService::new(
+        Arc::new(PgVehicleRepo::new(pool.clone())),
+        Arc::new(PgDriverRepo::new(pool.clone())),
+        Arc::new(PgTripRepo::new(pool.clone())),
+        Arc::new(PgMaintenanceRepo::new(pool.clone())),
+        Arc::new(PgFuelRepo::new(pool.clone())),
+        audit_repo,
+        broker.clone(),
+    ));
+
+    let state = AppState {
+        pool,
+        broker,
+        auth,
+        fleet,
+    };
     let app = build_router(state, cfg.max_upload_bytes);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;

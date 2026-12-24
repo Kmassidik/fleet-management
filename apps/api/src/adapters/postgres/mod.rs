@@ -1,3 +1,5 @@
+pub mod fleet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
