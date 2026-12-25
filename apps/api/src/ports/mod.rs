@@ -75,6 +75,35 @@ pub trait VehicleRepo: Send + Sync {
         odometer_km: Option<i64>,
     ) -> Result<Vehicle, AppError>;
     async fn list_all(&self) -> Result<Vec<Vehicle>, AppError>;
+    async fn update(&self, id: Uuid, input: UpdateVehicleInput) -> Result<Vehicle, AppError>;
+    /// Deletes only when the vehicle has no fuel/service history. Returns `false` if blocked.
+    async fn delete_if_unused(&self, id: Uuid) -> Result<bool, AppError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct UpdateVehicleInput {
+    pub plate_number: String,
+    pub brand: String,
+    pub model: String,
+    pub year: i32,
+    pub vehicle_type: VehicleType,
+    pub odometer_km: i64,
+    pub status: VehicleStatus,
+    pub stnk_annual_expiry: Option<NaiveDate>,
+    pub stnk_5year_expiry: Option<NaiveDate>,
+    pub kir_expiry: Option<NaiveDate>,
+    pub insurance_expiry: Option<NaiveDate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UpdateDriverInput {
+    pub user_id: Option<Uuid>,
+    pub full_name: String,
+    pub phone_wa: String,
+    pub sim_type: SimType,
+    pub sim_expiry: NaiveDate,
+    pub assigned_vehicle_id: Option<Uuid>,
+    pub status: DriverStatus,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +130,8 @@ pub trait DriverRepo: Send + Sync {
     ) -> Result<Vec<Driver>, AppError>;
     async fn update_status(&self, id: Uuid, status: DriverStatus) -> Result<Driver, AppError>;
     async fn list_all(&self) -> Result<Vec<Driver>, AppError>;
+    async fn update(&self, id: Uuid, input: UpdateDriverInput) -> Result<Driver, AppError>;
+    async fn delete(&self, id: Uuid) -> Result<(), AppError>;
 }
 
 #[derive(Debug, Clone)]

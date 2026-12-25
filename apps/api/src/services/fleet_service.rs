@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -13,8 +13,32 @@ use crate::domain::fleet::{
 use crate::error::AppError;
 use crate::ports::{
     AuditRepo, CreateDriverInput, CreateFuelLogInput, CreateServiceLogInput, CreateTripInput,
-    CreateVehicleInput, DriverRepo, EventBroker, FuelRepo, MaintenanceRepo, TripRepo, VehicleRepo,
+    CreateVehicleInput, DriverRepo, EventBroker, FuelRepo, MaintenanceRepo, TripRepo,
+    UpdateDriverInput, UpdateVehicleInput, VehicleRepo,
 };
+
+/// Escapes one CSV cell and neutralises spreadsheet formula injection.
+pub fn csv_cell(raw: &str) -> String {
+    let mut s = raw.to_string();
+    if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        s.insert(0, '\'');
+    }
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s
+    }
+}
+
+fn push_row(out: &mut String, cells: &[String]) {
+    let line: Vec<String> = cells.iter().map(|c| csv_cell(c)).collect();
+    out.push_str(&line.join(","));
+    out.push('\n');
+}
+
+fn opt_num(v: Option<i64>) -> String {
+    v.map(|x| x.to_string()).unwrap_or_default()
+}
 use crate::services::auth_service::Claims;
 
 pub struct FleetService {
@@ -84,6 +108,231 @@ impl FleetService {
         let created = self.vehicles.create(input).await?;
         self.audit(actor, "vehicle.create", "vehicle", created.id, json!({ "plate": created.plate_number })).await;
         Ok(created)
+    }
+
+    pub async fn get_vehicle(&self, id: Uuid) -> Result<Vehicle, AppError> {
+        self.vehicles
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Vehicle not found".to_string()))
+    }
+
+    pub async fn update_vehicle(
+        &self,
+        actor: &Claims,
+        id: Uuid,
+        mut input: UpdateVehicleInput,
+    ) -> Result<Vehicle, AppError> {
+        if !actor.role.can_dispatch() {
+            return Err(AppError::Forbidden("Dispatcher or Admin role required".to_string()));
+        }
+        let current = self.get_vehicle(id).await?;
+        input.plate_number = normalize_plate(&input.plate_number).map_err(AppError::Validation)?;
+        if input.brand.trim().is_empty() || input.model.trim().is_empty() {
+            return Err(AppError::Validation("Brand and model are required".to_string()));
+        }
+        if !(1970..=2100).contains(&input.year) {
+            return Err(AppError::Validation("Year must be between 1970 and 2100".to_string()));
+        }
+        if input.odometer_km < current.odometer_km {
+            return Err(AppError::Validation("Odometer cannot go backwards".to_string()));
+        }
+        if input.status != current.status {
+            if input.status == VehicleStatus::OnTrip {
+                return Err(AppError::Validation(
+                    "Status 'on_trip' is set automatically when a trip starts".to_string(),
+                ));
+            }
+            if current.status == VehicleStatus::OnTrip {
+                return Err(AppError::Conflict(
+                    "Vehicle is on a trip. Complete or cancel the trip first".to_string(),
+                ));
+            }
+            if input.status != VehicleStatus::Available
+                && self.trips.has_active_trip_for_vehicle(id).await?
+            {
+                return Err(AppError::Conflict(
+                    "Vehicle has a scheduled trip. Cancel it first".to_string(),
+                ));
+            }
+        }
+        let updated = self.vehicles.update(id, input).await?;
+        self.audit(
+            actor,
+            "vehicle.update",
+            "vehicle",
+            id,
+            json!({ "before": current, "after": updated }),
+        )
+        .await;
+        Ok(updated)
+    }
+
+    pub async fn delete_vehicle(&self, actor: &Claims, id: Uuid) -> Result<(), AppError> {
+        if !actor.role.can_manage_users() {
+            return Err(AppError::Forbidden("Admin role required".to_string()));
+        }
+        let current = self.get_vehicle(id).await?;
+        if self.trips.has_active_trip_for_vehicle(id).await? {
+            return Err(AppError::Conflict("Vehicle has an active trip".to_string()));
+        }
+        if !self.vehicles.delete_if_unused(id).await? {
+            return Err(AppError::Conflict(
+                "Vehicle has fuel or service history. Set it to inactive instead".to_string(),
+            ));
+        }
+        self.audit(actor, "vehicle.delete", "vehicle", id, json!({ "before": current }))
+            .await;
+        Ok(())
+    }
+
+    pub async fn update_driver(
+        &self,
+        actor: &Claims,
+        id: Uuid,
+        input: UpdateDriverInput,
+    ) -> Result<Driver, AppError> {
+        if !actor.role.can_dispatch() {
+            return Err(AppError::Forbidden("Dispatcher or Admin role required".to_string()));
+        }
+        let current = self
+            .drivers
+            .find_by_id(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Driver not found".to_string()))?;
+        if input.full_name.trim().is_empty() || input.phone_wa.trim().is_empty() {
+            return Err(AppError::Validation("full_name and phone_wa are required".to_string()));
+        }
+        if input.status != current.status {
+            if input.status == DriverStatus::OnDuty {
+                return Err(AppError::Validation(
+                    "Status 'on_duty' is set automatically when a trip starts".to_string(),
+                ));
+            }
+            if current.status == DriverStatus::OnDuty {
+                return Err(AppError::Conflict(
+                    "Driver is on a trip. Complete or cancel the trip first".to_string(),
+                ));
+            }
+        }
+        if let Some(vid) = input.assigned_vehicle_id {
+            self.get_vehicle(vid).await?;
+        }
+        let updated = self.drivers.update(id, input).await?;
+        self.audit(
+            actor,
+            "driver.update",
+            "driver",
+            id,
+            json!({ "before": current, "after": updated }),
+        )
+        .await;
+        Ok(updated)
+    }
+
+    pub async fn delete_driver(&self, actor: &Claims, id: Uuid) -> Result<(), AppError> {
+        if !actor.role.can_manage_users() {
+            return Err(AppError::Forbidden("Admin role required".to_string()));
+        }
+        if self.trips.has_active_trip_for_driver(id).await? {
+            return Err(AppError::Conflict("Driver has an active trip".to_string()));
+        }
+        self.drivers.delete(id).await?;
+        self.audit(actor, "driver.delete", "driver", id, json!({})).await;
+        Ok(())
+    }
+
+    pub async fn export_csv(&self, actor: &Claims, kind: &str) -> Result<String, AppError> {
+        if !actor.role.can_view_analytics() {
+            return Err(AppError::Forbidden("Dispatcher or Admin role required".to_string()));
+        }
+        let plates: HashMap<Uuid, String> = self
+            .vehicles
+            .list_all()
+            .await?
+            .into_iter()
+            .map(|v| (v.id, v.plate_number))
+            .collect();
+        let names: HashMap<Uuid, String> = self
+            .drivers
+            .list_all()
+            .await?
+            .into_iter()
+            .map(|d| (d.id, d.full_name))
+            .collect();
+        let plate = |id: &Uuid| plates.get(id).cloned().unwrap_or_default();
+        let name = |id: Option<Uuid>| id.and_then(|i| names.get(&i).cloned()).unwrap_or_default();
+
+        let mut out = String::new();
+        match kind {
+            "trips" => {
+                out.push_str("trip_id,plate,driver,origin,destination,status,scheduled_departure,started_at,completed_at,start_km,end_km,distance_km\n");
+                for t in self.trips.list(None, 100_000, 0).await? {
+                    push_row(
+                        &mut out,
+                        &[
+                            t.id.to_string(),
+                            plate(&t.vehicle_id),
+                            name(Some(t.driver_id)),
+                            t.origin,
+                            t.destination,
+                            t.status.as_str().to_string(),
+                            t.scheduled_departure.to_rfc3339(),
+                            t.started_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
+                            t.completed_at.map(|d| d.to_rfc3339()).unwrap_or_default(),
+                            opt_num(t.start_odometer_km),
+                            opt_num(t.end_odometer_km),
+                            opt_num(t.distance_km),
+                        ],
+                    );
+                }
+            }
+            "fuel" => {
+                out.push_str("log_id,plate,driver,logged_at,fuel_type,liters,total_cost_rp,odometer_km,receipt_url\n");
+                for f in self.fuel.list(None, 100_000, 0).await? {
+                    push_row(
+                        &mut out,
+                        &[
+                            f.id.to_string(),
+                            plate(&f.vehicle_id),
+                            name(f.driver_id),
+                            f.logged_at.to_rfc3339(),
+                            f.fuel_type.as_str().to_string(),
+                            format!("{:.2}", f.liters),
+                            f.total_cost_rp.to_string(),
+                            f.odometer_km.to_string(),
+                            f.receipt_url.unwrap_or_default(),
+                        ],
+                    );
+                }
+            }
+            "maintenance" => {
+                out.push_str("service_id,plate,service_date,workshop,service_type,odometer_km,cost_rp,next_service_km,next_service_date,notes\n");
+                for m in self.maintenance.list(None, 100_000, 0).await? {
+                    push_row(
+                        &mut out,
+                        &[
+                            m.id.to_string(),
+                            plate(&m.vehicle_id),
+                            m.service_date.to_string(),
+                            m.workshop_name,
+                            m.service_type.as_str().to_string(),
+                            m.odometer_km.to_string(),
+                            m.cost_rp.to_string(),
+                            opt_num(m.next_service_km),
+                            m.next_service_date.map(|d| d.to_string()).unwrap_or_default(),
+                            m.notes,
+                        ],
+                    );
+                }
+            }
+            _ => {
+                return Err(AppError::Validation(
+                    "kind must be trips, fuel or maintenance".to_string(),
+                ))
+            }
+        }
+        Ok(out)
     }
 
     pub async fn list_vehicles(

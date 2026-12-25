@@ -9,6 +9,7 @@ pub struct AppConfig {
     pub admin_bootstrap_token: String,
     pub upload_dir: String,
     pub max_upload_bytes: usize,
+    pub login_rate_limit: u32,
 }
 
 impl AppConfig {
@@ -27,6 +28,10 @@ impl AppConfig {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5 * 1024 * 1024),
+            login_rate_limit: env::var("LOGIN_RATE_LIMIT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(20),
         })
     }
 }

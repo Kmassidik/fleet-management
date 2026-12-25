@@ -10,13 +10,18 @@ use crate::domain::fleet::{
 use crate::error::AppError;
 use crate::ports::{
     CreateDriverInput, CreateFuelLogInput, CreateServiceLogInput, CreateTripInput,
-    CreateVehicleInput, DriverRepo, FuelRepo, MaintenanceRepo, TripRepo, VehicleRepo,
+    CreateVehicleInput, DriverRepo, FuelRepo, MaintenanceRepo, TripRepo, UpdateDriverInput,
+    UpdateVehicleInput, VehicleRepo,
 };
 
 fn db_err(e: sqlx::Error) -> AppError {
     let msg = e.to_string();
     if msg.contains("duplicate key") || msg.contains("unique") {
         AppError::Conflict("Duplicate record already exists".to_string())
+    } else if msg.contains("foreign key") {
+        AppError::Conflict(
+            "This record is still used by trips or logs. Set it to inactive instead.".to_string(),
+        )
     } else {
         AppError::Internal(msg)
     }
@@ -143,6 +148,46 @@ impl VehicleRepo for PgVehicleRepo {
             .map_err(db_err)?;
         rows.into_iter().map(Self::row_to_vehicle).collect()
     }
+
+    async fn update(&self, id: Uuid, i: UpdateVehicleInput) -> Result<Vehicle, AppError> {
+        let row = sqlx::query(
+            "UPDATE vehicles SET plate_number = $2, brand = $3, model = $4, year = $5, vehicle_type = $6,
+                odometer_km = $7, status = $8, stnk_annual_expiry = $9, stnk_5year_expiry = $10,
+                kir_expiry = $11, insurance_expiry = $12, updated_at = NOW()
+             WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&i.plate_number)
+        .bind(i.brand.trim())
+        .bind(i.model.trim())
+        .bind(i.year)
+        .bind(i.vehicle_type.as_str())
+        .bind(i.odometer_km)
+        .bind(i.status.as_str())
+        .bind(i.stnk_annual_expiry)
+        .bind(i.stnk_5year_expiry)
+        .bind(i.kir_expiry)
+        .bind(i.insurance_expiry)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
+        row.map(Self::row_to_vehicle)
+            .transpose()?
+            .ok_or_else(|| AppError::NotFound("Vehicle not found".to_string()))
+    }
+
+    async fn delete_if_unused(&self, id: Uuid) -> Result<bool, AppError> {
+        let res = sqlx::query(
+            "DELETE FROM vehicles WHERE id = $1
+               AND NOT EXISTS (SELECT 1 FROM fuel_logs WHERE vehicle_id = $1)
+               AND NOT EXISTS (SELECT 1 FROM service_logs WHERE vehicle_id = $1)",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
+        Ok(res.rows_affected() > 0)
+    }
 }
 
 // ─── PgDriverRepo ─────────────────────────────────────────────────────────────
@@ -257,6 +302,40 @@ impl DriverRepo for PgDriverRepo {
             .await
             .map_err(db_err)?;
         rows.into_iter().map(Self::row_to_driver).collect()
+    }
+
+    async fn update(&self, id: Uuid, i: UpdateDriverInput) -> Result<Driver, AppError> {
+        let row = sqlx::query(
+            "UPDATE drivers SET user_id = $2, full_name = $3, phone_wa = $4, sim_type = $5, sim_expiry = $6,
+                assigned_vehicle_id = $7, status = $8, updated_at = NOW()
+             WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(i.user_id)
+        .bind(i.full_name.trim())
+        .bind(i.phone_wa.trim())
+        .bind(i.sim_type.as_str())
+        .bind(i.sim_expiry)
+        .bind(i.assigned_vehicle_id)
+        .bind(i.status.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
+        row.map(Self::row_to_driver)
+            .transpose()?
+            .ok_or_else(|| AppError::NotFound("Driver not found".to_string()))
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), AppError> {
+        let res = sqlx::query("DELETE FROM drivers WHERE id = $1")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(AppError::NotFound("Driver not found".to_string()));
+        }
+        Ok(())
     }
 }
 

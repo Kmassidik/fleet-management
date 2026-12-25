@@ -5,12 +5,12 @@ mod error;
 mod ports;
 mod services;
 
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::adapters::http::{build_router, AppState};
+use crate::adapters::http::{build_router, limiter::LoginLimiter, AppState};
 use crate::adapters::nats::NatsEventBroker;
 use crate::adapters::postgres::fleet::{
     PgDriverRepo, PgFuelRepo, PgMaintenanceRepo, PgTripRepo, PgVehicleRepo,
@@ -43,6 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::migrate!("./migrations").run(&pool).await?;
 
     let broker = Arc::new(NatsEventBroker::connect(&cfg.nats_url).await?);
+    let nats = broker.client();
     let user_repo = Arc::new(PgUserRepo::new(pool.clone()));
     let audit_repo = Arc::new(PgAuditRepo::new(pool.clone()));
     let auth = Arc::new(AuthService::new(
@@ -65,13 +66,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState {
         pool,
         broker,
+        nats,
         auth,
         fleet,
+        limiter: Arc::new(LoginLimiter::new(
+            cfg.login_rate_limit,
+            Duration::from_secs(60),
+        )),
+        upload_dir: cfg.upload_dir.clone(),
+        max_upload_bytes: cfg.max_upload_bytes,
     };
     let app = build_router(state, cfg.max_upload_bytes);
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!(addr = %cfg.bind_addr, "fleet-api listening");
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }

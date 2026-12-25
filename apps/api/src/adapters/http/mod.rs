@@ -1,7 +1,10 @@
-use std::sync::Arc;
+pub mod extra;
+pub mod limiter;
+
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -29,8 +32,12 @@ use crate::services::fleet_service::FleetService;
 pub struct AppState {
     pub pool: PgPool,
     pub broker: Arc<dyn EventBroker>,
+    pub nats: async_nats::Client,
     pub auth: Arc<AuthService>,
     pub fleet: Arc<FleetService>,
+    pub limiter: Arc<limiter::LoginLimiter>,
+    pub upload_dir: String,
+    pub max_upload_bytes: usize,
 }
 
 #[derive(Deserialize)]
@@ -242,8 +249,12 @@ async fn iot_status() -> Json<Value> {
 
 async fn bootstrap(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<BootstrapReq>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
+    if !state.limiter.check(addr.ip()) {
+        return Err(AppError::TooManyRequests);
+    }
     let (user, token) = state
         .auth
         .bootstrap_admin(&req.bootstrap_token, &req.email, &req.full_name, &req.password)
@@ -253,8 +264,12 @@ async fn bootstrap(
 
 async fn login(
     State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<LoginReq>,
 ) -> Result<Json<Value>, AppError> {
+    if !state.limiter.check(addr.ip()) {
+        return Err(AppError::TooManyRequests);
+    }
     let (user, token) = state.auth.login(&req.email, &req.password).await?;
     Ok(Json(json!({ "user": user, "token": token })))
 }
@@ -586,7 +601,17 @@ pub fn build_router(state: AppState, max_body_bytes: usize) -> Router {
         .route("/api/admin/users", get(admin_list_users).post(admin_create_user))
         .route("/api/admin/audit-logs", get(admin_list_audits))
         .route("/api/vehicles", get(list_vehicles).post(create_vehicle))
+        .route(
+            "/api/vehicles/{id}",
+            get(extra::get_vehicle)
+                .patch(extra::update_vehicle)
+                .delete(extra::delete_vehicle),
+        )
         .route("/api/drivers", get(list_drivers).post(create_driver))
+        .route(
+            "/api/drivers/{id}",
+            axum::routing::patch(extra::update_driver).delete(extra::delete_driver),
+        )
         .route("/api/trips", get(list_trips).post(create_trip))
         .route("/api/trips/{id}/start", post(start_trip))
         .route("/api/trips/{id}/complete", post(complete_trip))
@@ -596,7 +621,12 @@ pub fn build_router(state: AppState, max_body_bytes: usize) -> Router {
         .route("/api/compliance/alerts", get(compliance_alerts))
         .route("/api/fuel", get(list_fuel).post(create_fuel))
         .route("/api/analytics/costs", get(cost_analytics))
-        .layer(RequestBodyLimitLayer::new(max_body_bytes))
+        .route("/api/analytics/export.csv", get(extra::export_csv))
+        .route("/api/uploads", post(extra::upload))
+        .route("/api/uploads/{name}", get(extra::serve_upload))
+        .route("/api/live/stream", get(extra::live_stream))
+        .layer(DefaultBodyLimit::max(max_body_bytes + 64 * 1024))
+        .layer(RequestBodyLimitLayer::new(max_body_bytes + 64 * 1024))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)

@@ -14,6 +14,11 @@ impl NatsEventBroker {
             .map_err(|e| AppError::Internal(format!("nats connect failed: {e}")))?;
         Ok(Self { client })
     }
+
+    /// Raw client for adapter-level subscriptions (e.g. the SSE live stream).
+    pub fn client(&self) -> async_nats::Client {
+        self.client.clone()
+    }
 }
 
 #[async_trait]
