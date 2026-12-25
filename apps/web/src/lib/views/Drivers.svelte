@@ -35,12 +35,16 @@
 	const waLink = (phone: string) => `https://wa.me/${String(phone).replace(/\D/g, '').replace(/^0/, '62')}`;
 
 	const blank = () => ({
+		user_id: '',
 		full_name: '',
 		phone_wa: '',
 		sim_type: 'sim_b1',
 		sim_expiry: '',
 		assigned_vehicle_id: ''
 	});
+	const linked = $derived(new Set(fleet.drivers.map((d) => d.user_id).filter(Boolean)));
+	const freeAccounts = $derived(fleet.users.filter((u) => u.role === 'driver' && !linked.has(u.id)));
+
 	let form = $state(blank());
 	let open = $state(false);
 	let saving = $state(false);
@@ -58,7 +62,11 @@
 		try {
 			await apiRequest('/api/drivers', {
 				method: 'POST',
-				body: JSON.stringify({ ...form, assigned_vehicle_id: form.assigned_vehicle_id || null })
+				body: JSON.stringify({
+					...form,
+					user_id: form.user_id || null,
+					assigned_vehicle_id: form.assigned_vehicle_id || null
+				})
 			});
 			notify(t('drivers.saved'));
 			form = blank();
@@ -166,6 +174,13 @@
 				<option value="">{t('drivers.none')}</option>
 				{#each fleet.vehicles as v (v.id)}<option value={v.id}>{v.plate_number} · {v.brand} {v.model}</option>{/each}
 			</select>
+		</Field>
+		<Field label="{t('drivers.account')} ({t('common.optional')})" id="d-acc">
+			<select id="d-acc" class="input" bind:value={form.user_id}>
+				<option value="">{t('drivers.noAccount')}</option>
+				{#each freeAccounts as u (u.id)}<option value={u.id}>{u.full_name} · {u.email}</option>{/each}
+			</select>
+			<p class="mt-2 text-xs leading-5 text-mute">{t('drivers.accountHint')}</p>
 		</Field>
 	</form>
 	{#snippet footer()}

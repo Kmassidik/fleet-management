@@ -206,6 +206,15 @@ impl DriverRepo for PgDriverRepo {
         row.map(Self::row_to_driver).transpose()
     }
 
+    async fn find_by_user_id(&self, user_id: Uuid) -> Result<Option<Driver>, AppError> {
+        let row = sqlx::query("SELECT * FROM drivers WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)?;
+        row.map(Self::row_to_driver).transpose()
+    }
+
     async fn list(
         &self,
         search: Option<&str>,
@@ -349,6 +358,24 @@ impl TripRepo for PgTripRepo {
             "SELECT * FROM trips WHERE ($1::text IS NULL OR status = $1) ORDER BY scheduled_departure DESC LIMIT $2 OFFSET $3",
         )
         .bind(status.map(|s| s.as_str()))
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.into_iter().map(Self::row_to_trip).collect()
+    }
+
+    async fn list_by_driver(
+        &self,
+        driver_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<Trip>, AppError> {
+        let rows = sqlx::query(
+            "SELECT * FROM trips WHERE driver_id = $1 ORDER BY scheduled_departure DESC LIMIT $2 OFFSET $3",
+        )
+        .bind(driver_id)
         .bind(limit)
         .bind(offset)
         .fetch_all(&self.pool)
@@ -557,6 +584,24 @@ impl FuelRepo for PgFuelRepo {
             "SELECT * FROM fuel_logs WHERE ($1::uuid IS NULL OR vehicle_id = $1) ORDER BY logged_at DESC LIMIT $2 OFFSET $3",
         )
         .bind(vehicle_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.into_iter().map(Self::row_to_fuel).collect()
+    }
+
+    async fn list_by_driver(
+        &self,
+        driver_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<FuelLog>, AppError> {
+        let rows = sqlx::query(
+            "SELECT * FROM fuel_logs WHERE driver_id = $1 ORDER BY logged_at DESC LIMIT $2 OFFSET $3",
+        )
+        .bind(driver_id)
         .bind(limit)
         .bind(offset)
         .fetch_all(&self.pool)

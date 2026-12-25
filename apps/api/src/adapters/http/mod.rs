@@ -170,6 +170,53 @@ fn extract_claims(state: &AppState, headers: &HeaderMap) -> Result<Claims, AppEr
     state.auth.verify_token(token)
 }
 
+fn require_staff(claims: &Claims) -> Result<(), AppError> {
+    if claims.role.can_dispatch() {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(
+            "Dispatcher or Admin role required".to_string(),
+        ))
+    }
+}
+
+// ─── Driver self-service ──────────────────────────────────────────────────────
+
+async fn me_driver(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AppError> {
+    let claims = extract_claims(&state, &headers)?;
+    let (driver, vehicle) = state.fleet.my_profile(&claims).await?;
+    Ok(Json(json!({ "driver": driver, "vehicle": vehicle })))
+}
+
+async fn me_trips(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<PageQuery>,
+) -> Result<Json<Value>, AppError> {
+    let claims = extract_claims(&state, &headers)?;
+    let (trips, vehicles) = state
+        .fleet
+        .my_trips(&claims, q.limit.unwrap_or(50), q.offset.unwrap_or(0))
+        .await?;
+    Ok(Json(json!({ "trips": trips, "vehicles": vehicles })))
+}
+
+async fn me_fuel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<PageQuery>,
+) -> Result<Json<Value>, AppError> {
+    let claims = extract_claims(&state, &headers)?;
+    let logs = state
+        .fleet
+        .my_fuel(&claims, q.limit.unwrap_or(50), q.offset.unwrap_or(0))
+        .await?;
+    Ok(Json(json!({ "fuel_logs": logs })))
+}
+
 async fn health(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
     sqlx::query("SELECT 1")
         .execute(&state.pool)
@@ -291,7 +338,8 @@ async fn list_vehicles(
     headers: HeaderMap,
     Query(q): Query<VehicleQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     let items = state
         .fleet
         .list_vehicles(
@@ -333,7 +381,8 @@ async fn list_drivers(
     headers: HeaderMap,
     Query(q): Query<DriverQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     let items = state
         .fleet
         .list_drivers(
@@ -375,7 +424,8 @@ async fn list_trips(
     headers: HeaderMap,
     Query(q): Query<TripQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     let items = state
         .fleet
         .list_trips(q.status, q.limit.unwrap_or(20), q.offset.unwrap_or(0))
@@ -419,7 +469,8 @@ async fn live_board(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     Ok(Json(state.fleet.live_board().await?))
 }
 
@@ -456,7 +507,8 @@ async fn list_maintenance(
     headers: HeaderMap,
     Query(q): Query<VehicleFilterQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     let items = state
         .fleet
         .list_service_logs(q.vehicle_id, q.limit.unwrap_or(20), q.offset.unwrap_or(0))
@@ -468,7 +520,8 @@ async fn compliance_alerts(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     Ok(Json(state.fleet.compliance_alerts().await?))
 }
 
@@ -503,7 +556,8 @@ async fn list_fuel(
     headers: HeaderMap,
     Query(q): Query<VehicleFilterQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let _claims = extract_claims(&state, &headers)?;
+    let claims = extract_claims(&state, &headers)?;
+    require_staff(&claims)?;
     let items = state
         .fleet
         .list_fuel_logs(q.vehicle_id, q.limit.unwrap_or(20), q.offset.unwrap_or(0))
@@ -526,6 +580,9 @@ pub fn build_router(state: AppState, max_body_bytes: usize) -> Router {
         .route("/api/auth/bootstrap", post(bootstrap))
         .route("/api/auth/login", post(login))
         .route("/api/auth/me", get(me))
+        .route("/api/me/driver", get(me_driver))
+        .route("/api/me/trips", get(me_trips))
+        .route("/api/me/fuel", get(me_fuel))
         .route("/api/admin/users", get(admin_list_users).post(admin_create_user))
         .route("/api/admin/audit-logs", get(admin_list_audits))
         .route("/api/vehicles", get(list_vehicles).post(create_vehicle))

@@ -108,6 +108,9 @@ export const dict: Record<Locale, Record<string, string>> = {
 		'drivers.searchPh': 'Cari nama atau nomor WA',
 		'drivers.saved': 'Sopir tersimpan.',
 		'drivers.none': 'Tanpa kendaraan',
+		'drivers.account': 'Akun login aplikasi',
+		'drivers.noAccount': 'Belum ada akun',
+		'drivers.accountHint': 'Buat dulu akun dengan peran Sopir di menu Pengguna, lalu pilih di sini supaya sopir bisa masuk ke aplikasi Android.',
 
 		'trips.new': 'Trip baru',
 		'trips.route': 'Rute',
@@ -340,6 +343,9 @@ export const dict: Record<Locale, Record<string, string>> = {
 		'drivers.searchPh': 'Search name or WhatsApp',
 		'drivers.saved': 'Driver saved.',
 		'drivers.none': 'No vehicle',
+		'drivers.account': 'App login account',
+		'drivers.noAccount': 'No account',
+		'drivers.accountHint': 'Create a user with the Driver role in Users first, then pick it here so the driver can sign in to the Android app.',
 
 		'trips.new': 'New trip',
 		'trips.route': 'Route',

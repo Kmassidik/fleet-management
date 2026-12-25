@@ -91,6 +91,7 @@ pub struct CreateDriverInput {
 pub trait DriverRepo: Send + Sync {
     async fn create(&self, input: CreateDriverInput) -> Result<Driver, AppError>;
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Driver>, AppError>;
+    async fn find_by_user_id(&self, user_id: Uuid) -> Result<Option<Driver>, AppError>;
     async fn list(
         &self,
         search: Option<&str>,
@@ -119,6 +120,12 @@ pub trait TripRepo: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Trip>, AppError>;
     async fn has_active_trip_for_vehicle(&self, vehicle_id: Uuid) -> Result<bool, AppError>;
     async fn has_active_trip_for_driver(&self, driver_id: Uuid) -> Result<bool, AppError>;
+    async fn list_by_driver(
+        &self,
+        driver_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<Trip>, AppError>;
     async fn list(
         &self,
         status: Option<TripStatus>,
@@ -185,4 +192,10 @@ pub trait FuelRepo: Send + Sync {
         offset: i64,
     ) -> Result<Vec<FuelLog>, AppError>;
     async fn totals(&self) -> Result<(f64, i64), AppError>;
+    async fn list_by_driver(
+        &self,
+        driver_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<FuelLog>, AppError>;
 }

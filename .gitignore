@@ -16,6 +16,8 @@ build/
 dist/
 *.apk
 *.aab
+apps/mobile/android/
+apps/mobile/dist-apk/
 
 # OS / Editor
 .DS_Store

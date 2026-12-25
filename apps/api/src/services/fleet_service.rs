@@ -196,6 +196,7 @@ impl FleetService {
             .find_by_id(trip_id)
             .await?
             .ok_or_else(|| AppError::NotFound("Trip not found".to_string()))?;
+        self.ensure_trip_access(actor, &trip).await?;
         if !trip.status.can_transition_to(TripStatus::InProgress) {
             return Err(AppError::Conflict("Trip cannot be started from current status".to_string()));
         }
@@ -238,6 +239,7 @@ impl FleetService {
             .find_by_id(trip_id)
             .await?
             .ok_or_else(|| AppError::NotFound("Trip not found".to_string()))?;
+        self.ensure_trip_access(actor, &trip).await?;
         if !trip.status.can_transition_to(TripStatus::Completed) {
             return Err(AppError::Conflict("Trip cannot be completed from current status".to_string()));
         }
@@ -291,6 +293,76 @@ impl FleetService {
         let _ = self.drivers.update_status(trip.driver_id, DriverStatus::Available).await;
         self.audit(actor, "trip.cancel", "trip", trip_id, json!({})).await;
         Ok(updated)
+    }
+
+    // ─── Driver self-service (anti-IDOR) ──────────────────────────────────────
+
+    pub async fn my_driver(&self, actor: &Claims) -> Result<Driver, AppError> {
+        let uid = Uuid::parse_str(&actor.sub)
+            .map_err(|_| AppError::Unauthorized("Invalid subject".to_string()))?;
+        self.drivers.find_by_user_id(uid).await?.ok_or_else(|| {
+            AppError::NotFound("No driver profile is linked to this account".to_string())
+        })
+    }
+
+    async fn ensure_trip_access(&self, actor: &Claims, trip: &Trip) -> Result<(), AppError> {
+        if actor.role.can_dispatch() {
+            return Ok(());
+        }
+        let me = self.my_driver(actor).await?;
+        if me.id != trip.driver_id {
+            return Err(AppError::Forbidden(
+                "This trip is not assigned to you".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn my_profile(&self, actor: &Claims) -> Result<(Driver, Option<Vehicle>), AppError> {
+        let me = self.my_driver(actor).await?;
+        let vehicle = match me.assigned_vehicle_id {
+            Some(vid) => self.vehicles.find_by_id(vid).await?,
+            None => None,
+        };
+        Ok((me, vehicle))
+    }
+
+    pub async fn my_trips(
+        &self,
+        actor: &Claims,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(Vec<Trip>, Vec<Vehicle>), AppError> {
+        let me = self.my_driver(actor).await?;
+        let trips = self
+            .trips
+            .list_by_driver(me.id, limit.clamp(1, 100), offset.max(0))
+            .await?;
+        let mut ids: Vec<Uuid> = trips.iter().map(|t| t.vehicle_id).collect();
+        if let Some(av) = me.assigned_vehicle_id {
+            ids.push(av);
+        }
+        ids.sort();
+        ids.dedup();
+        let mut vehicles = Vec::with_capacity(ids.len());
+        for vid in ids {
+            if let Some(v) = self.vehicles.find_by_id(vid).await? {
+                vehicles.push(v);
+            }
+        }
+        Ok((trips, vehicles))
+    }
+
+    pub async fn my_fuel(
+        &self,
+        actor: &Claims,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<FuelLog>, AppError> {
+        let me = self.my_driver(actor).await?;
+        self.fuel
+            .list_by_driver(me.id, limit.clamp(1, 100), offset.max(0))
+            .await
     }
 
     pub async fn live_board(&self) -> Result<Value, AppError> {
@@ -404,6 +476,22 @@ impl FleetService {
     ) -> Result<FuelLog, AppError> {
         if input.liters <= 0.0 || input.total_cost_rp < 0 {
             return Err(AppError::Validation("liters must be > 0 and total_cost_rp >= 0".to_string()));
+        }
+        if !actor.role.can_dispatch() {
+            // Drivers may only log fuel for their assigned vehicle or the vehicle of a trip in progress.
+            let me = self.my_driver(actor).await?;
+            input.driver_id = Some(me.id);
+            let on_trip = self
+                .trips
+                .list_by_driver(me.id, 20, 0)
+                .await?
+                .iter()
+                .any(|t| t.status == TripStatus::InProgress && t.vehicle_id == input.vehicle_id);
+            if me.assigned_vehicle_id != Some(input.vehicle_id) && !on_trip {
+                return Err(AppError::Forbidden(
+                    "You can only log fuel for your own vehicle".to_string(),
+                ));
+            }
         }
         input.created_by = Uuid::parse_str(&actor.sub).ok();
         let log = self.fuel.create(input).await?;
