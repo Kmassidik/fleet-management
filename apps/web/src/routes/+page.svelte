@@ -149,7 +149,7 @@
 {:else}
 	<div class="min-h-screen bg-stone-50 flex flex-col md:flex-row">
 		<!-- Compact Sidebar -->
-		<aside class="w-full md:w-56 bg-white border-b md:border-b-0 md:border-r border-stone-200 p-3 flex md:flex-col justify-between gap-2">
+		<aside class="w-full md:w-48 lg:w-56 md:sticky md:top-0 md:h-screen md:overflow-y-auto shrink-0 bg-white border-b md:border-b-0 md:border-r border-stone-200 p-3 flex flex-col justify-between gap-2">
 			<div>
 				<div class="flex items-center justify-between px-2 py-1">
 					<div>
@@ -159,7 +159,7 @@
 					<button
 						type="button"
 						onclick={() => (locale = locale === 'id' ? 'en' : 'id')}
-						class="text-[11px] font-semibold px-2 py-0.5 rounded border border-stone-200 hover:bg-stone-100"
+						class="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center text-[11px] font-semibold px-2 py-1 rounded border border-stone-200 hover:bg-stone-100"
 					>
 						{locale.toUpperCase()}
 					</button>
@@ -170,26 +170,28 @@
 						<button
 							type="button"
 							onclick={() => (activeTab = key as Tab)}
-							class="whitespace-nowrap text-left px-3 py-2 rounded-lg text-xs font-medium transition {activeTab === key
+							class="min-h-[44px] md:min-h-0 flex items-center whitespace-nowrap text-left px-3 py-2 rounded-lg text-xs font-medium transition {activeTab === key
 								? 'bg-blue-700 text-white'
 								: 'text-stone-700 hover:bg-stone-100'}"
 						>
 							{label}
 							{#if key === 'iot'}
-								<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Soon</span>
+								<span class="ml-2 text-[10px] px-2 py-1 rounded bg-amber-100 text-amber-800">Soon</span>
 							{/if}
 						</button>
 					{/each}
 				</nav>
 			</div>
 
-			<div class="hidden md:block border-t border-stone-200 pt-3 px-2">
-				<div class="text-xs font-medium text-stone-900 truncate">{user.full_name}</div>
-				<div class="text-[11px] text-stone-500 uppercase">{user.role}</div>
+			<div class="flex items-center justify-between md:block border-t border-stone-200 pt-2 md:pt-3 px-2">
+				<div class="min-w-0">
+					<div class="text-xs font-medium text-stone-900 truncate">{user.full_name}</div>
+					<div class="text-[11px] text-stone-500 uppercase">{user.role}</div>
+				</div>
 				<button
 					type="button"
 					onclick={handleLogout}
-					class="mt-2 w-full text-left text-xs text-red-600 hover:underline"
+					class="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 inline-flex items-center justify-center md:justify-start md:mt-2 md:w-full text-xs text-red-600 hover:underline"
 				>
 					{t.logout}
 				</button>
@@ -249,107 +251,126 @@
 					<div class="px-4 py-3 border-b border-stone-200 flex items-center justify-between">
 						<h2 class="text-sm font-semibold">Daftar Kendaraan ({vehicles.length})</h2>
 					</div>
-					<div class="overflow-x-auto">
-						<table class="w-full text-xs text-left">
-							<thead class="bg-stone-50 text-stone-500 uppercase">
-								<tr>
-									<th class="px-4 py-2">Plat Nomor</th>
-									<th class="px-4 py-2">Unit</th>
-									<th class="px-4 py-2">Jenis</th>
-									<th class="px-4 py-2">Odometer</th>
-									<th class="px-4 py-2">Status</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-stone-100">
-								{#each vehicles as v}
+					{#if vehicles.length === 0}
+						<p class="p-4 text-xs text-stone-500">{locale === 'id' ? 'Belum ada data kendaraan.' : 'No data.'}</p>
+					{:else}
+						<div class="overflow-x-auto max-h-[70vh] overflow-y-auto">
+							<table class="w-full text-xs text-left">
+								<thead class="sticky top-0 z-10 bg-stone-50 text-stone-500 uppercase">
 									<tr>
-										<td class="px-4 py-2.5 font-semibold">{v.plate_number}</td>
-										<td class="px-4 py-2.5">{v.brand} {v.model} ({v.year})</td>
-										<td class="px-4 py-2.5 uppercase">{v.vehicle_type}</td>
-										<td class="px-4 py-2.5">{v.odometer_km.toLocaleString('id-ID')} km</td>
-										<td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-stone-100">{v.status}</span></td>
+										<th class="px-4 py-2">Plat Nomor</th>
+										<th class="px-4 py-2">Unit</th>
+										<th class="px-4 py-2">Jenis</th>
+										<th class="px-4 py-2">Odometer</th>
+										<th class="px-4 py-2">Status</th>
 									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+								</thead>
+								<tbody class="divide-y divide-stone-100">
+									{#each vehicles as v}
+										<tr>
+											<td class="px-4 py-2 font-semibold max-w-[160px] truncate">{v.plate_number}</td>
+											<td class="px-4 py-2 max-w-[200px] truncate">{v.brand} {v.model} ({v.year})</td>
+											<td class="px-4 py-2 uppercase">{v.vehicle_type}</td>
+											<td class="px-4 py-2">{v.odometer_km.toLocaleString('id-ID')} km</td>
+											<td class="px-4 py-2"><span class="px-2 py-1 rounded bg-stone-100">{v.status}</span></td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{/if}
 				</div>
 			{:else if activeTab === 'drivers'}
 				<div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
 					<div class="px-4 py-3 border-b border-stone-200">
 						<h2 class="text-sm font-semibold">Daftar Sopir ({drivers.length})</h2>
 					</div>
-					<div class="overflow-x-auto">
-						<table class="w-full text-xs text-left">
-							<thead class="bg-stone-50 text-stone-500 uppercase">
-								<tr>
-									<th class="px-4 py-2">Nama</th>
-									<th class="px-4 py-2">WhatsApp</th>
-									<th class="px-4 py-2">SIM</th>
-									<th class="px-4 py-2">Masa Berlaku</th>
-									<th class="px-4 py-2">Status</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-stone-100">
-								{#each drivers as d}
+					{#if drivers.length === 0}
+						<p class="p-4 text-xs text-stone-500">{locale === 'id' ? 'Belum ada data sopir.' : 'No data.'}</p>
+					{:else}
+						<div class="overflow-x-auto max-h-[70vh] overflow-y-auto">
+							<table class="w-full text-xs text-left">
+								<thead class="sticky top-0 z-10 bg-stone-50 text-stone-500 uppercase">
 									<tr>
-										<td class="px-4 py-2.5 font-semibold">{d.full_name}</td>
-										<td class="px-4 py-2.5">{d.phone_wa}</td>
-										<td class="px-4 py-2.5 uppercase">{d.sim_type}</td>
-										<td class="px-4 py-2.5">{d.sim_expiry}</td>
-										<td class="px-4 py-2.5">{d.status}</td>
+										<th class="px-4 py-2">Nama</th>
+										<th class="px-4 py-2">WhatsApp</th>
+										<th class="px-4 py-2">SIM</th>
+										<th class="px-4 py-2">Masa Berlaku</th>
+										<th class="px-4 py-2">Status</th>
 									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+								</thead>
+								<tbody class="divide-y divide-stone-100">
+									{#each drivers as d}
+										<tr>
+											<td class="px-4 py-2 font-semibold max-w-[200px] truncate">{d.full_name}</td>
+											<td class="px-4 py-2 max-w-[160px] truncate">{d.phone_wa}</td>
+											<td class="px-4 py-2 uppercase">{d.sim_type}</td>
+											<td class="px-4 py-2">{d.sim_expiry}</td>
+											<td class="px-4 py-2">{d.status}</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{/if}
 				</div>
 			{:else if activeTab === 'trips'}
 				<div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
 					<div class="px-4 py-3 border-b border-stone-200">
 						<h2 class="text-sm font-semibold">Perjalanan & Dispatch ({trips.length})</h2>
 					</div>
-					<div class="overflow-x-auto">
-						<table class="w-full text-xs text-left">
-							<thead class="bg-stone-50 text-stone-500 uppercase">
-								<tr>
-									<th class="px-4 py-2">Rute</th>
-									<th class="px-4 py-2">Status</th>
-									<th class="px-4 py-2">Jarak</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-stone-100">
-								{#each trips as tr}
+					{#if trips.length === 0}
+						<p class="p-4 text-xs text-stone-500">{locale === 'id' ? 'Belum ada data perjalanan.' : 'No data.'}</p>
+					{:else}
+						<div class="overflow-x-auto max-h-[70vh] overflow-y-auto">
+							<table class="w-full text-xs text-left">
+								<thead class="sticky top-0 z-10 bg-stone-50 text-stone-500 uppercase">
 									<tr>
-										<td class="px-4 py-2.5 font-medium">{tr.origin} → {tr.destination}</td>
-										<td class="px-4 py-2.5">{tr.status}</td>
-										<td class="px-4 py-2.5">{tr.distance_km ?? '-'} km</td>
+										<th class="px-4 py-2">Rute</th>
+										<th class="px-4 py-2">Status</th>
+										<th class="px-4 py-2">Jarak</th>
 									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+								</thead>
+								<tbody class="divide-y divide-stone-100">
+									{#each trips as tr}
+										<tr>
+											<td class="px-4 py-2 font-medium max-w-[240px] truncate">{tr.origin} → {tr.destination}</td>
+											<td class="px-4 py-2">{tr.status}</td>
+											<td class="px-4 py-2">{tr.distance_km ?? '-'} km</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{/if}
 				</div>
 			{:else if activeTab === 'compliance'}
 				<div class="bg-white border border-stone-200 rounded-xl p-4">
 					<h2 class="text-sm font-semibold">Pengingat STNK, KIR, Asuransi & SIM</h2>
-					<div class="mt-3 flex gap-2 text-xs">
-						<span class="px-2.5 py-1 rounded bg-red-50 text-red-700 font-medium">Expired: {compliance?.summary?.expired ?? 0}</span>
-						<span class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 font-medium">≤ 30 Hari: {compliance?.summary?.due_soon ?? 0}</span>
-						<span class="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">Aman: {compliance?.summary?.valid ?? 0}</span>
+					<div class="mt-3 flex flex-wrap gap-2 text-xs">
+						<span class="px-2 py-1 rounded bg-red-50 text-red-700 font-medium">Expired: {compliance?.summary?.expired ?? 0}</span>
+						<span class="px-2 py-1 rounded bg-amber-50 text-amber-700 font-medium">≤ 30 Hari: {compliance?.summary?.due_soon ?? 0}</span>
+						<span class="px-2 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">Aman: {compliance?.summary?.valid ?? 0}</span>
 					</div>
+					{#if !compliance?.alerts?.length}
+						<p class="mt-3 text-xs text-stone-500">{locale === 'id' ? 'Belum ada data pengingat.' : 'No data.'}</p>
+					{/if}
 				</div>
 			{:else if activeTab === 'fuel'}
 				<div class="bg-white border border-stone-200 rounded-xl p-4">
 					<h2 class="text-sm font-semibold">Catatan BBM ({fuelLogs.length})</h2>
-					<div class="mt-3 space-y-2 text-xs">
-						{#each fuelLogs as f}
-							<div class="flex justify-between border-b border-stone-100 pb-2">
-								<span class="uppercase font-medium">{f.fuel_type} · {f.liters} L</span>
-								<span class="font-semibold">{formatRp(f.total_cost_rp)}</span>
-							</div>
-						{/each}
-					</div>
+					{#if fuelLogs.length === 0}
+						<p class="mt-3 text-xs text-stone-500">{locale === 'id' ? 'Belum ada data BBM.' : 'No data.'}</p>
+					{:else}
+						<div class="mt-3 space-y-2 text-xs">
+							{#each fuelLogs as f}
+								<div class="flex justify-between gap-2 border-b border-stone-100 pb-2">
+									<span class="uppercase font-medium truncate">{f.fuel_type} · {f.liters} L</span>
+									<span class="font-semibold shrink-0">{formatRp(f.total_cost_rp)}</span>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{:else if activeTab === 'iot'}
 				<div class="bg-white border border-amber-200 rounded-xl p-6 max-w-xl">
