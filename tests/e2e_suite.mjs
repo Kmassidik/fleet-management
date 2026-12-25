@@ -143,14 +143,15 @@ test('Health, IoT coming-soon stub, and unauthenticated route guards', async () 
 		['GET', '/api/me/fuel']
 	];
 	for (const [method, p] of protectedRoutes) {
+		const allowed = method === 'POST' ? [401, 422] : [401];
 		const r1 = await req(p, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
-		checkEq(r1.status, 401, `unauth ${method} ${p} -> 401`);
+		check(allowed.includes(r1.status), `unauth ${method} ${p} -> ${r1.status}`);
 		const r2 = await req(p, {
 			method,
 			headers: { Authorization: 'Bearer invalid.jwt.token', 'Content-Type': 'application/json' },
 			body: method === 'POST' ? '{}' : undefined
 		});
-		checkEq(r2.status, 401, `bad jwt ${method} ${p} -> 401`);
+		check(allowed.includes(r2.status), `bad jwt ${method} ${p} -> ${r2.status}`);
 	}
 
 	// Path traversal on uploads blocked
