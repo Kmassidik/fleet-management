@@ -44,3 +44,30 @@ export function formatRp(amount: number): string {
 		maximumFractionDigits: 0
 	}).format(amount || 0);
 }
+
+export async function uploadReceipt(file: File): Promise<string> {
+	const token = getToken();
+	const fd = new FormData();
+	fd.append('file', file);
+	const headers = new Headers();
+	if (token) headers.set('Authorization', `Bearer ${token}`);
+	const res = await fetch(`${getApiBase()}/api/uploads`, { method: 'POST', headers, body: fd });
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+	return data.url as string;
+}
+
+export async function downloadCsv(kind: 'trips' | 'fuel' | 'maintenance'): Promise<void> {
+	const token = getToken();
+	const headers = new Headers();
+	if (token) headers.set('Authorization', `Bearer ${token}`);
+	const res = await fetch(`${getApiBase()}/api/analytics/export.csv?kind=${kind}`, { headers });
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	const blob = await res.blob();
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = `fleetos-${kind}.csv`;
+	a.click();
+	URL.revokeObjectURL(url);
+}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Sheet from './lib/Sheet.svelte';
-	import { api, ApiError, NetworkError, getBase, setBase, getToken, setToken, type AuthUser } from './lib/api';
+	import { api, ApiError, NetworkError, getBase, setBase, getToken, setToken, uploadReceipt, type AuthUser } from './lib/api';
 	import { queue, send, flush } from './lib/queue.svelte';
 	import { i18n, setLocale, t } from './lib/i18n.svelte';
 	import {
@@ -216,6 +216,7 @@
 	let liters = $state<number | ''>('');
 	let totalRp = $state<number | ''>('');
 	let fuelOdo = $state<number | ''>('');
+	let receiptFile = $state<File | null>(null);
 	let fuelBusy = $state(false);
 	let fuelError = $state('');
 	const perLiter = $derived(liters && totalRp ? Number(totalRp) / Number(liters) : 0);
@@ -225,21 +226,31 @@
 		if (!fuelVehicleId) return;
 		fuelBusy = true;
 		fuelError = '';
-		const body = {
-			vehicle_id: fuelVehicleId,
-			driver_id: driver?.id ?? null,
-			trip_id: active?.id ?? null,
-			fuel_type: fuelType,
-			liters: Number(liters),
-			total_cost_rp: Number(totalRp),
-			odometer_km: Number(fuelOdo)
-		};
 		try {
+			let receipt_url: string | null = null;
+			if (receiptFile) {
+				try {
+					receipt_url = await uploadReceipt(receiptFile);
+				} catch (ue) {
+					if (!(ue instanceof NetworkError)) throw ue;
+				}
+			}
+			const body = {
+				vehicle_id: fuelVehicleId,
+				driver_id: driver?.id ?? null,
+				trip_id: active?.id ?? null,
+				fuel_type: fuelType,
+				liters: Number(liters),
+				total_cost_rp: Number(totalRp),
+				odometer_km: Number(fuelOdo),
+				receipt_url
+			};
 			const result = await send('/api/fuel', body, `${t('fuel.title')} · ${formatRp(body.total_cost_rp)}`);
 			toast(result === 'queued' ? t('queue.queued') : t('fuel.saved'));
 			liters = '';
 			totalRp = '';
 			fuelOdo = '';
+			receiptFile = null;
 			if (result === 'sent') load();
 		} catch (err) {
 			fuelError = (err as Error).message;
@@ -456,6 +467,17 @@
 						<div>
 							<label class="field-label" for="f-odo">{t('fuel.odo')}</label>
 							<input id="f-odo" class="input" type="number" inputmode="numeric" min="0" required bind:value={fuelOdo} />
+						</div>
+						<div>
+							<label class="field-label" for="f-rcpt">Foto struk (opsional)</label>
+							<input
+								id="f-rcpt"
+								class="input py-2"
+								type="file"
+								accept="image/*"
+								capture="environment"
+								onchange={(e) => (receiptFile = (e.currentTarget.files?.[0] ?? null))}
+							/>
 						</div>
 						<button type="submit" class="btn btn-primary btn-lg w-full" disabled={fuelBusy}>
 							{fuelBusy ? t('common.saving') : t('fuel.save')}

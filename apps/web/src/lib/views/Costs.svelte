@@ -10,7 +10,7 @@
 	import SectionHead from '$lib/components/SectionHead.svelte';
 	import { fleet, refreshAll, plateOf } from '$lib/stores/fleet.svelte';
 	import { notify } from '$lib/stores/toast.svelte';
-	import { apiRequest } from '$lib/api/client';
+	import { apiRequest, downloadCsv, getApiBase, uploadReceipt } from '$lib/api/client';
 	import { param, navigate } from '$lib/router.svelte';
 	import { t } from '$lib/i18n/index.svelte';
 	import { FUEL_TYPES, fuelLabel, formatRp, formatNum, formatDateTime } from '$lib/format';
@@ -41,6 +41,7 @@
 		odometer_km: 0
 	});
 	let form = $state(blank());
+	let receiptFile = $state<File | null>(null);
 	let open = $state(false);
 	let saving = $state(false);
 	let formError = $state('');
@@ -70,6 +71,7 @@
 		saving = true;
 		formError = '';
 		try {
+			const receipt_url = receiptFile ? await uploadReceipt(receiptFile) : null;
 			await apiRequest('/api/fuel', {
 				method: 'POST',
 				body: JSON.stringify({
@@ -77,9 +79,11 @@
 					fuel_type: form.fuel_type,
 					liters: Number(form.liters),
 					total_cost_rp: Number(form.total_cost_rp),
-					odometer_km: Number(form.odometer_km)
+					odometer_km: Number(form.odometer_km),
+					receipt_url
 				})
 			});
+			receiptFile = null;
 			notify(t('costs.saved'));
 			close();
 			await refreshAll();
@@ -93,6 +97,8 @@
 
 <PageHeader title={t('nav.fuelCosts')} crumbs={[{ label: t('nav.overview'), href: '#/overview' }, { label: t('nav.fuelCosts') }]}>
 	{#snippet actions()}
+		<button type="button" class="btn" onclick={() => downloadCsv('fuel')}>CSV BBM</button>
+		<button type="button" class="btn" onclick={() => downloadCsv('trips')}>CSV Trip</button>
 		<button type="button" class="btn btn-primary" onclick={openNew}><Icon name="plus" size={16} />{t('costs.logFuel')}</button>
 	{/snippet}
 </PageHeader>
@@ -143,6 +149,7 @@
 							<th>{t('costs.fuelType')}</th>
 							<th>{t('costs.liters')}</th>
 							<th>{t('vehicles.odometer')}</th>
+							<th>Struk</th>
 							<th class="text-right">{t('costs.totalCost')}</th>
 						</tr>
 					</thead>
@@ -154,6 +161,13 @@
 								<td>{fuelLabel(f.fuel_type)}</td>
 								<td class="tabular-nums">{formatNum(f.liters, 2)} L</td>
 								<td class="tabular-nums">{formatNum(f.odometer_km)} km</td>
+								<td>
+									{#if f.receipt_url}
+										<a class="link" href="{getApiBase()}{f.receipt_url}" target="_blank" rel="noopener noreferrer">Lihat</a>
+									{:else}
+										<span class="text-mute">—</span>
+									{/if}
+								</td>
 								<td class="text-right font-bold tabular-nums">{formatRp(f.total_cost_rp)}</td>
 							</tr>
 						{/each}
@@ -189,6 +203,15 @@
 		</div>
 		<Field label="{t('vehicles.odometer')} (km)" id="f-odo">
 			<input id="f-odo" class="input" type="number" min="0" required bind:value={form.odometer_km} />
+		</Field>
+		<Field label="Foto struk ({t('common.optional')})" id="f-rcpt">
+			<input
+				id="f-rcpt"
+				class="input py-2"
+				type="file"
+				accept="image/*,application/pdf"
+				onchange={(e) => (receiptFile = (e.currentTarget.files?.[0] ?? null))}
+			/>
 		</Field>
 	</form>
 	{#snippet footer()}

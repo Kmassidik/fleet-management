@@ -19,7 +19,7 @@
 	import { route, initRouter, navigate } from '$lib/router.svelte';
 	import { session } from '$lib/stores/session.svelte';
 	import { fleet, refreshAll, resetFleet } from '$lib/stores/fleet.svelte';
-	import { apiRequest, getToken, setToken, type AuthUser } from '$lib/api/client';
+	import { apiRequest, getApiBase, getToken, setToken, type AuthUser } from '$lib/api/client';
 	import { t } from '$lib/i18n/index.svelte';
 
 	let navOpen = $state(false);
@@ -28,12 +28,25 @@
 		(fleet.compliance?.summary?.expired ?? 0) + (fleet.compliance?.summary?.due_soon ?? 0)
 	);
 
+	let es: EventSource | null = null;
+
+	function connectStream() {
+		es?.close();
+		const tok = getToken();
+		if (!tok) return;
+		es = new EventSource(`${getApiBase()}/api/live/stream?token=${encodeURIComponent(tok)}`);
+		es.onmessage = () => refreshAll();
+	}
+
 	async function signedIn(user: AuthUser) {
 		session.user = user;
 		await refreshAll();
+		connectStream();
 	}
 
 	function logout() {
+		es?.close();
+		es = null;
 		setToken(null);
 		session.user = null;
 		resetFleet();
@@ -57,6 +70,7 @@
 			if (session.user && document.visibilityState === 'visible') refreshAll();
 		}, 30_000);
 		return () => {
+			es?.close();
 			stop();
 			clearInterval(timer);
 		};

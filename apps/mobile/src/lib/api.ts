@@ -50,3 +50,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 	if (!res.ok) throw new ApiError(data.message || data.error || `HTTP ${res.status}`, res.status);
 	return data as T;
 }
+
+export async function uploadReceipt(file: File): Promise<string> {
+	const fd = new FormData();
+	fd.append('file', file);
+	const headers = new Headers();
+	const token = getToken();
+	if (token) headers.set('Authorization', `Bearer ${token}`);
+	let res: Response;
+	try {
+		res = await fetch(`${getBase()}/api/uploads`, { method: 'POST', headers, body: fd });
+	} catch {
+		throw new NetworkError('offline');
+	}
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) throw new ApiError(data.message || data.error || `HTTP ${res.status}`, res.status);
+	return data.url as string;
+}
