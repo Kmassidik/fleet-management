@@ -25,4 +25,4 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
       - name: Unit tests
-        run: cargo test --lib
+        run: cargo test

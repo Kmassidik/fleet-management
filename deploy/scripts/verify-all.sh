@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
 echo "[verify-all] 1/3 Running Rust unit tests in Docker..."
-docker run --rm -v "$ROOT_DIR/apps/api:/app:Z" -w /app rust:1-bookworm cargo test --lib
+docker run --rm -v "$ROOT_DIR/apps/api:/app:Z" -w /app rust:1-bookworm cargo test
 
 echo "[verify-all] 2/3 Running 750+ E2E, Security, UI & Bend Invariant Suite against live Fedora stack..."
 set -a
